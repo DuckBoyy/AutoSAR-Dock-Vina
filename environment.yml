@@ -4,10 +4,10 @@ channels:
 dependencies:
   - python=3.11
   - rdkit
-  - openbabel
   - pandas
+  - pillow
   - openpyxl
   - matplotlib
-  - pillow
-  - pymol-open-source
-  - pip
+  - tk
+  - openbabel
+  - vina

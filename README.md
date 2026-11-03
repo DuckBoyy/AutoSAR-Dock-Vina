@@ -1,170 +1,191 @@
 # AutoSAR Dock
 
-AutoSAR Dock is a local desktop workbench for iterative small-molecule SAR design and structure-based docking. It combines RDKit-based structure handling, rule/library-driven SAR transformations, AutoDock Vina docking, experimental activity tracking, project persistence, data export, exploratory analysis, and optional PyMOL pose inspection.
+AutoSAR Dock is a desktop application for organizing small-molecule projects, generating structure-based SAR derivatives, running AutoDock Vina docking, reviewing docking scores and poses, and exporting project data.
 
-> **Project status:** Active prototype / research tool. Validate all generated chemistry and docking results independently before using them for scientific or decision-making purposes.
+The current application is a Python/Tkinter program. The supported setup described here is Ubuntu Linux, including Ubuntu under WSL 2 with WSLg. It is not currently packaged as a Windows installer.
 
-## What AutoSAR Dock is designed to do
+## Features
 
-AutoSAR Dock is intended for an iterative medicinal-chemistry workflow:
+- Import molecules from SDF, MOL, MOL2, or SMILES files.
+- Review molecule structures and common physicochemical properties.
+- Generate SAR derivatives using linker insertion, atom replacement, and functional-group operations.
+- Save custom linker, substituent, and replacement libraries in the user's home configuration directory.
+- Configure rigid or flexible receptor docking with AutoDock Vina.
+- Review scores for all returned poses and open poses in PyMOL.
+- Export project information to CSV and Excel.
 
-1. Import a starting structure from SDF or another supported structure format.
-2. Inspect the molecule and atom/bond numbering.
-3. Generate SAR derivatives using supported transformations.
-4. Review calculated molecular properties.
-5. Configure one or more docking targets.
-6. Dock compounds against multiple receptor configurations.
-7. Retain the docking score and the individual Vina pose scores.
-8. Enter experimental IC50/Ki/Kd/EC50 data.
-9. Compare experimental activity with molecular properties and docking results.
-10. Open selected docked poses in PyMOL.
-11. Export the project dataset to CSV or Excel.
+The **Draw Molecule** and **Import Drawn Fragment** actions open the hosted Ketcher editor in a browser. The user exports a MOL/SDF file from Ketcher and then selects that file in AutoSAR Dock. This browser workflow requires internet access; the sketcher is not embedded in the Tkinter window.
 
-## Current SAR capabilities
+## Requirements
 
-The application is intended to support:
+- Ubuntu 22.04 or newer is recommended. Ubuntu under WSL 2 is supported when WSLg is available for graphical windows.
+- Miniforge/Conda to create the application environment.
+- AutoDock Vina and Open Babel. The included `environment.yml` installs both from conda-forge.
+- A rigid receptor in PDBQT format and docking box coordinates for docking.
+- PyMOL is optional and is only needed to view docked structures.
 
-- Linker generation.
-- Insertion of linkers into selected bonds.
-- Atom replacement.
-- Atom deletion.
-- Functional-group deletion.
-- Atom and bond mapping for selecting structural positions.
-- Numeric atom/bond entry when graphical bond selection is inconvenient.
+## Install on Ubuntu or Ubuntu in WSL 2
 
-The chemistry layer should be treated as a library of transformations rather than a general-purpose retrosynthesis or structure-generation engine.
-
-## Docking capabilities
-
-AutoSAR Dock is designed around AutoDock Vina and supports:
-
-- Rigid receptor docking.
-- Flexible receptor docking using Vina's flexible receptor mechanism.
-- Reusable docking configurations.
-- Multiple receptor targets in one campaign.
-- Compound-specific pose filenames.
-- Capture of Vina output into per-docking log files.
-- Retention of multiple docking poses.
-- Pose-score inspection and pose selection.
-- Optional external PyMOL viewing.
-
-The receptor used by Vina should normally be a prepared PDBQT file. The application can browse for PDB files for convenience, but a raw PDB generally needs to be prepared before Vina docking.
-
-## Experimental SAR data
-
-Experimental data can be associated with individual compounds. The intended fields include:
-
-- Measurement type: IC50, EC50, Ki, Kd, or Other.
-- Numerical activity value.
-- Units.
-- Automatically calculated pActivity/pIC-style value.
-- Free-text notes.
-
-Do not combine values from incompatible assays without documenting the assay context.
-
-## PyMOL
-
-AutoSAR Dock can launch PyMOL for pose inspection. For WSL installations, the preferred setup is to install PyMOL in the same Linux/conda environment as AutoSAR Dock and let the application find the executable from the active environment.
-
-See:
-
-- `docs/INSTALL.md`
-- `docs/PYMOL_WSL.md`
-- `docs/DOCKING_GUIDE.md`
-
-## Installation
-
-The recommended environment is Linux or WSL2 with conda or mamba.
-
-See `docs/INSTALL.md` for the full setup sequence.
-
-A typical environment contains:
-
-- Python 3.11
-- RDKit
-- Open Babel
-- AutoDock Vina
-- pandas
-- openpyxl
-- matplotlib
-- Pillow
-- PyMOL Open Source (optional)
-
-## Quick start
+### 1. Install system tools
 
 ```bash
+sudo apt update
+sudo apt install -y git libgomp1
+```
+
+`libgomp1` provides the OpenMP runtime required by some scientific packages, including common PyMOL builds.
+
+For WSL, confirm that Ubuntu is running as WSL 2 and that WSLg is installed. See Microsoft's [WSL GUI applications guide](https://learn.microsoft.com/windows/wsl/tutorials/gui-apps) for prerequisites. Windows users can check from PowerShell with:
+
+```powershell
+wsl --list --verbose
+wsl --version
+```
+
+The Ubuntu distribution should show version `2`. WSLg is needed for Linux GUI windows such as AutoSAR Dock and PyMOL.
+
+### 2. Install Miniforge
+
+Download the current Miniforge installer for Linux from the [Miniforge releases page](https://github.com/conda-forge/miniforge/releases/latest). Install it using the instructions on that page, then close and reopen the Ubuntu terminal so the `conda` command is available.
+
+### 3. Get the source
+
+Replace `YOUR-ACCOUNT` with the GitHub account or organization that hosts the repository:
+
+```bash
+git clone https://github.com/YOUR-ACCOUNT/AutoSAR_Dock.git
+cd AutoSAR_Dock
+```
+
+If you downloaded a ZIP archive instead, open a terminal in the extracted `AutoSAR_Dock` directory.
+
+### 4. Create the software environment
+
+```bash
+conda env create -f environment.yml
 conda activate autosardock
-cd /path/to/AutoSAR_Dock
+```
+
+The environment file installs Python, RDKit, the desktop GUI dependencies, AutoDock Vina, and Open Babel from conda-forge.
+
+If you already have a Conda environment named `autosardock`, either update that environment using the command in [Updating the environment](#updating-the-environment), or change the `name` at the top of `environment.yml` before creating a second environment.
+
+### 5. Start AutoSAR Dock
+
+From the project root, with the environment activated:
+
+```bash
 python run_app.py
 ```
 
-Before using docking, verify that the command-line tools are visible:
+Keep the terminal open while using the app so startup or docking errors remain visible.
+
+## Optional: Install PyMOL
+
+PyMOL is not required to run AutoSAR Dock or dock molecules. To add open-source PyMOL to the Conda environment:
 
 ```bash
-which obabel
-which vina
-which pymol
+sudo apt install -y libgomp1
+conda install -c conda-forge pymol-open-source
 ```
 
-Then test them independently:
+Check that PyMOL starts with:
 
 ```bash
-obabel -V
-vina --help
 pymol
 ```
 
-## Project organization
+The PyMOL package is maintained separately from AutoSAR Dock. Review its licensing and distribution terms before redistributing it.
 
-A typical repository is organized as:
+## First run
 
-```text
-AutoSAR_Dock/
-├── run_app.py
-├── autosar_dock/
-│   ├── __init__.py
-│   ├── app.py
-│   ├── chemistry.py
-│   ├── docking.py
-│   ├── project.py
-│   ├── sar.py
-│   ├── analysis.py
-│   └── pose_viewer.py
-├── docs/
-│   ├── INSTALL.md
-│   ├── USER_GUIDE.md
-│   ├── SAR_GUIDE.md
-│   ├── DOCKING_GUIDE.md
-│   ├── PYMOL_WSL.md
-│   ├── DATA_MODEL.md
-│   └── TROUBLESHOOTING.md
-├── .github/
-│   ├── ISSUE_TEMPLATE/
-│   └── PULL_REQUEST_TEMPLATE/
-├── CONTRIBUTING.md
-├── CODE_OF_CONDUCT.md
-├── SECURITY.md
-├── CHANGELOG.md
-└── requirements.txt
+1. Create a project folder or open an existing AutoSAR Dock project.
+2. Import a ligand structure. The app stores project compounds and docking outputs under that project folder.
+3. Configure a docking target. Select the receptor PDBQT file, set the search-box center and dimensions, and choose the Vina search settings.
+4. Run a docking campaign and review the scores and poses in the results table.
+5. To inspect poses, install PyMOL, select a docked molecule, and use **View Docked Pose**. A PyMOL `.pse` file can optionally be set as the viewing background in the docking configuration.
+
+Docking requires a receptor prepared in AutoDock-compatible PDBQT format. Protein preparation and selection of scientifically appropriate docking-box coordinates are the researcher's responsibility.
+
+## Updating the environment
+
+After pulling an update that changes `environment.yml`, update the existing environment with:
+
+```bash
+conda env update -n autosardock -f environment.yml --prune
 ```
 
-Some repositories may contain additional modules or files. The actual source tree is the authoritative definition.
+If Conda reports a package conflict, remove and recreate the environment:
 
-## Scientific scope and limitations
+```bash
+conda deactivate
+conda env remove -n autosardock
+conda env create -f environment.yml
+conda activate autosardock
+```
 
-Docking scores are computational estimates, not experimental affinity measurements. A more negative Vina score should not be interpreted automatically as a more potent compound. Docking poses require structural inspection and, where appropriate, orthogonal validation.
+## Project and user data
 
-Likewise, automatically generated SAR structures may contain undesirable chemistry, stereochemical assumptions, valence problems, strained structures, or changes in protonation state. Every derivative should be chemically inspected before synthesis or downstream use.
+Each AutoSAR Dock project contains a `project.json` file plus compound structures and docking output files. These files may contain local paths, unpublished structures, receptor files, or research results. Keep personal and sensitive project folders out of a public source repository. The root `ARDocking/` folder in the development copy is ignored by Git for this reason.
 
-## Citation and attribution
+Custom SAR libraries are saved in `~/.autosar_dock/sar_libraries.json` in the Linux user's home directory. They are local user settings and are not automatically shared with other users.
 
-AutoSAR Dock uses several external projects, including RDKit, Open Babel, AutoDock Vina, and optionally PyMOL Open Source. See the repository's citation documentation and dependency documentation before publishing results.
+## Share this project on GitHub
 
-GitHub recommends that repositories include a README, license, citation information, contribution guidelines, and a code of conduct where appropriate:
-https://docs.github.com/en/repositories/creating-and-managing-repositories/best-practices-for-repositories
+1. Create an empty GitHub repository (do not initialize it with a second README). Decide whether it should be public or private.
+2. Place the source files, `README.md`, `environment.yml`, and `.gitignore` in the repository. Do not include the local `ARDocking/` project folder, receptor/ligand files, docking output, or personal Conda environments.
+3. From the project root, initialize Git and inspect what it will include:
 
-## License
+   ```bash
+   git init
+   git status --short
+   git add .gitignore README.md environment.yml run_app.py autosar_dock
+   git status --short
+   ```
 
-A project license has deliberately not been selected in this documentation package because the appropriate license depends on ownership and the provenance of the code and dependencies.
+   The `.gitignore` excludes common molecular structure files by default. If you later add a small, licensed example dataset, review it carefully and explicitly add only the files you intend to publish.
 
-Before making the repository public, add a license that you are authorized to use. See `LICENSE-TEMPLATE.md` for guidance.
+4. Create the initial commit and connect the GitHub repository:
+
+   ```bash
+   git commit -m "Prepare AutoSAR Dock for sharing"
+   git branch -M main
+   git remote add origin https://github.com/YOUR-ACCOUNT/AutoSAR_Dock.git
+   git push -u origin main
+   ```
+
+   Git may ask you to configure a name and email for the first commit. Use the identity you want associated with your public contributions.
+
+### Choose a license before inviting reuse
+
+This source copy does not include a project license. GitHub users may view and fork public repository contents, but without a license the default copyright rules still apply; publishing the code does not by itself grant general permission to reuse or redistribute it. Choose a license that fits your intentions and add its full text in a root-level `LICENSE` file before describing the project as open source. Review licenses and attribution requirements for third-party software separately.
+
+## Troubleshooting
+
+### `No module named tkinter` or Tk window cannot start
+
+Make sure the `autosardock` Conda environment is active and that WSLg or a Linux desktop session is available. On Ubuntu system Python, the Tk package is named `python3-tk`; the provided Conda environment includes `tk`.
+
+### `vina` or `obabel` is not found
+
+Activate the environment and check that the executables are on its PATH:
+
+```bash
+conda activate autosardock
+vina --version
+obabel -V
+```
+
+In the docking configuration, the executable fields can be set to the correct executable path if the commands have custom names or locations.
+
+### PyMOL reports `libgomp.so.1` missing
+
+Install the Ubuntu runtime and retry:
+
+```bash
+sudo apt install -y libgomp1
+```
+
+## Scientific use
+
+Docking scores are computational predictions, not measured binding affinities. Inspect poses and validate results using appropriate experimental or computational evidence before drawing scientific conclusions.

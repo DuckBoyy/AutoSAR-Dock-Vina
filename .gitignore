@@ -1,0 +1,33 @@
+# Python cache and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local AutoSAR Dock projects and generated docking data
+ARDocking/
+projects/
+docking_results/
+compounds/
+*.pdbqt
+*.pdb
+*.sdf
+*.sd
+*.mol
+*.mol2
+*.smi
+*.pse
+*.pml
+*.log
+
+# Local user configuration and exported analysis files
+.autosar_dock/
+*.xlsx
+*.csv
