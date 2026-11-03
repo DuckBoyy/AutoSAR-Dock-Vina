@@ -1,8 +1,7 @@
 import json
 from pathlib import Path
-
+from datetime import datetime
 from rdkit import Chem
-
 
 PROJECT_VERSION = "3.4"
 
@@ -12,12 +11,10 @@ class Project:
     AutoSAR Dock project model.
 
     Stores:
-
         - compounds
         - SAR metadata
         - experimental activity data
-        - multiple docking targets
-        - multiple docking poses per target
+        - multiple docking results per compound
         - project docking configurations
         - PyMOL configuration
     """
@@ -38,14 +35,11 @@ class Project:
 
         self.counter = 0
 
-    # ============================================================
+    # =========================================================
     # PROJECT CREATION
-    # ============================================================
+    # =========================================================
 
-    def new(
-        self,
-        directory,
-    ):
+    def new(self, directory):
 
         self.project_directory = Path(
             directory
@@ -57,17 +51,17 @@ class Project:
         )
 
         (
-            self.project_directory
-            / "compounds"
+            self.project_directory /
+            "compounds"
         ).mkdir(
-            exist_ok=True,
+            exist_ok=True
         )
 
         (
-            self.project_directory
-            / "docking_results"
+            self.project_directory /
+            "docking_results"
         ).mkdir(
-            exist_ok=True,
+            exist_ok=True
         )
 
         self.compounds = {}
@@ -84,22 +78,19 @@ class Project:
 
         self.save()
 
-    # ============================================================
+    # =========================================================
     # PROJECT OPEN
-    # ============================================================
+    # =========================================================
 
-    def open(
-        self,
-        directory,
-    ):
+    def open(self, directory):
 
         directory = Path(
             directory
         )
 
         project_file = (
-            directory
-            / "project.json"
+            directory /
+            "project.json"
         )
 
         if not project_file.exists():
@@ -156,14 +147,17 @@ class Project:
 
         self.compounds = {}
 
+        # -----------------------------------------------------
+        # Load compounds
+        # -----------------------------------------------------
+
         raw_compounds = data.get(
             "compounds",
             {},
         )
 
-        # --------------------------------------------------------
-        # Support dictionary-style project files.
-        # --------------------------------------------------------
+        # Support both dictionary-style and list-style
+        # project files for compatibility.
 
         if isinstance(
             raw_compounds,
@@ -182,14 +176,10 @@ class Project:
                 )
 
                 converted[
-                    str(compound_id)
+                    compound_id
                 ] = compound
 
             raw_compounds = converted
-
-        # --------------------------------------------------------
-        # Load each compound.
-        # --------------------------------------------------------
 
         for compound_id, metadata in (
             raw_compounds.items()
@@ -199,19 +189,13 @@ class Project:
                 metadata
             )
 
-            compound_id = str(
-                compound_id
-            )
-
             sdf_path = (
-                directory
-                / "compounds"
-                / f"{compound_id}.sdf"
+                directory /
+                "compounds" /
+                f"{compound_id}.sdf"
             )
 
-            # ----------------------------------------------------
-            # Older projects may have stored an alternate path.
-            # ----------------------------------------------------
+            # Older projects may store a relative SDF path.
 
             if not sdf_path.exists():
 
@@ -226,53 +210,43 @@ class Project:
                 if relative_sdf:
 
                     candidate = (
-                        directory
-                        / relative_sdf
+                        directory /
+                        relative_sdf
                     )
 
                     if candidate.exists():
 
                         sdf_path = candidate
 
-            mol = None
-
             if sdf_path.exists():
 
                 try:
 
-                    supplier = (
-                        Chem.SDMolSupplier(
-                            str(
-                                sdf_path
-                            ),
-                            removeHs=False,
-                        )
+                    supplier = Chem.SDMolSupplier(
+                        str(sdf_path),
+                        removeHs=False,
                     )
 
-                    for candidate in supplier:
-
-                        if candidate is not None:
-
-                            mol = candidate
-
-                            break
+                    mol = next(
+                        (
+                            molecule
+                            for molecule in supplier
+                            if molecule is not None
+                        ),
+                        None,
+                    )
 
                 except Exception:
 
                     mol = None
 
-            # ----------------------------------------------------
-            # Defaults for backward compatibility.
-            # ----------------------------------------------------
+            else:
+
+                mol = None
 
             compound.setdefault(
                 "name",
                 compound_id,
-            )
-
-            compound.setdefault(
-                "source",
-                "",
             )
 
             compound.setdefault(
@@ -288,6 +262,11 @@ class Project:
             compound.setdefault(
                 "generation",
                 0,
+            )
+
+            compound.setdefault(
+                "source",
+                "",
             )
 
             compound.setdefault(
@@ -325,363 +304,29 @@ class Project:
                 [],
             )
 
-            # ----------------------------------------------------
-            # Normalize docking result format.
-            # ----------------------------------------------------
-
-            compound[
-                "docking_results"
-            ] = self._normalize_docking_results(
-                compound[
-                    "docking_results"
-                ]
-            )
-
             if mol is not None:
 
                 compound[
                     "mol"
                 ] = mol
 
-            elif not compound.get(
-                "smiles"
+            elif (
+                not compound.get(
+                    "smiles"
+                )
             ):
 
-                # Nothing usable remains.
                 continue
 
             self.compounds[
-                compound_id
+                str(compound_id)
             ] = compound
 
-    # ============================================================
-    # NORMALIZE DOCKING RESULTS
-    # ============================================================
-
-    @staticmethod
-    def _normalize_docking_results(
-        results,
-    ):
-        """
-        Normalize old dictionary-style docking results and
-        newer list-style results into a common list format.
-        """
-
-        if results is None:
-
-            return []
-
-        # --------------------------------------------------------
-        # Old format:
-        #
-        # {
-        #     "Target A": {
-        #         "score": -8.2,
-        #         ...
-        #     }
-        # }
-        # --------------------------------------------------------
-
-        if isinstance(
-            results,
-            dict,
-        ):
-
-            converted = []
-
-            for target_name, result in (
-                results.items()
-            ):
-
-                if isinstance(
-                    result,
-                    dict,
-                ):
-
-                    item = dict(
-                        result
-                    )
-
-                else:
-
-                    item = {
-                        "score": result
-                    }
-
-                item.setdefault(
-                    "target_name",
-                    target_name,
-                )
-
-                item.setdefault(
-                    "poses",
-                    [],
-                )
-
-                if not item[
-                    "poses"
-                ]:
-
-                    score = item.get(
-                        "score"
-                    )
-
-                    if score is not None:
-
-                        try:
-
-                            item[
-                                "poses"
-                            ] = [
-
-                                {
-                                    "rank": 1,
-
-                                    "score": float(
-                                        score
-                                    ),
-                                }
-                            ]
-
-                        except (
-                            TypeError,
-                            ValueError,
-                        ):
-
-                            item[
-                                "poses"
-                            ] = []
-
-                item = (
-                    Project
-                    ._normalize_single_result(
-                        item
-                    )
-                )
-
-                converted.append(
-                    item
-                )
-
-            return converted
-
-        # --------------------------------------------------------
-        # New list format.
-        # --------------------------------------------------------
-
-        if isinstance(
-            results,
-            list,
-        ):
-
-            normalized = []
-
-            for result in results:
-
-                if not isinstance(
-                    result,
-                    dict,
-                ):
-
-                    continue
-
-                normalized.append(
-                    Project
-                    ._normalize_single_result(
-                        dict(result)
-                    )
-                )
-
-            return normalized
-
-        return []
-
-    @staticmethod
-    def _normalize_single_result(
-        result,
-    ):
-        """
-        Normalize one docking result.
-        """
-
-        result.setdefault(
-            "target_name",
-            result.get(
-                "target",
-                "",
-            ),
-        )
-
-        result.setdefault(
-            "poses_file",
-            None,
-        )
-
-        result.setdefault(
-            "log_file",
-            None,
-        )
-
-        result.setdefault(
-            "best_pose",
-            1,
-        )
-
-        raw_poses = result.get(
-            "poses",
-            [],
-        )
-
-        normalized_poses = []
-
-        if isinstance(
-            raw_poses,
-            dict,
-        ):
-
-            raw_poses = [
-                raw_poses
-            ]
-
-        if isinstance(
-            raw_poses,
-            list,
-        ):
-
-            for index, pose in enumerate(
-                raw_poses,
-                start=1,
-            ):
-
-                if not isinstance(
-                    pose,
-                    dict,
-                ):
-
-                    continue
-
-                rank = pose.get(
-                    "rank",
-                    index,
-                )
-
-                score = pose.get(
-                    "score"
-                )
-
-                try:
-
-                    rank = int(
-                        rank
-                    )
-
-                except (
-                    TypeError,
-                    ValueError,
-                ):
-
-                    rank = index
-
-                try:
-
-                    score = float(
-                        score
-                    )
-
-                except (
-                    TypeError,
-                    ValueError,
-                ):
-
-                    continue
-
-                normalized_poses.append(
-                    {
-                        "rank": rank,
-                        "score": score,
-                    }
-                )
-
-        result[
-            "poses"
-        ] = sorted(
-
-            normalized_poses,
-
-            key=lambda pose:
-                pose[
-                    "rank"
-                ],
-        )
-
-        # --------------------------------------------------------
-        # Recalculate best pose whenever possible.
-        # --------------------------------------------------------
-
-        if result[
-            "poses"
-        ]:
-
-            best = min(
-
-                result[
-                    "poses"
-                ],
-
-                key=lambda pose:
-                    pose[
-                        "score"
-                    ],
-            )
-
-            result[
-                "best_pose"
-            ] = int(
-                best[
-                    "rank"
-                ]
-            )
-
-            result[
-                "score"
-            ] = float(
-                best[
-                    "score"
-                ]
-            )
-
-        else:
-
-            score = result.get(
-                "score"
-            )
-
-            try:
-
-                result[
-                    "score"
-                ] = float(
-                    score
-                )
-
-            except (
-                TypeError,
-                ValueError,
-            ):
-
-                result[
-                    "score"
-                ] = None
-
-        return result
-
-    # ============================================================
+    # =========================================================
     # SAVE
-    # ============================================================
+    # =========================================================
 
-    def save(
-        self,
-    ):
+    def save(self):
 
         if self.project_directory is None:
 
@@ -714,20 +359,7 @@ class Project:
             self.compounds.items()
         ):
 
-            docking_results = (
-                self._normalize_docking_results(
-                    compound.get(
-                        "docking_results",
-                        [],
-                    )
-                )
-            )
-
-            data[
-                "compounds"
-            ][
-                compound_id
-            ] = {
+            metadata = {
 
                 "name":
                     compound.get(
@@ -796,12 +428,21 @@ class Project:
                     ),
 
                 "docking_results":
-                    docking_results,
+                    compound.get(
+                        "docking_results",
+                        [],
+                    ),
             }
 
+            data[
+                "compounds"
+            ][
+                compound_id
+            ] = metadata
+
         project_file = (
-            self.project_directory
-            / "project.json"
+            self.project_directory /
+            "project.json"
         )
 
         with open(
@@ -818,9 +459,9 @@ class Project:
 
         return project_file
 
-    # ============================================================
+    # =========================================================
     # COMPOUNDS
-    # ============================================================
+    # =========================================================
 
     def add_compound(
         self,
@@ -859,32 +500,10 @@ class Project:
             )
         )
 
-        generation = 0
-
-        if parent_id:
-
-            parent = self.compounds.get(
-                parent_id
-            )
-
-            if parent is not None:
-
-                generation = (
-                    int(
-                        parent.get(
-                            "generation",
-                            0,
-                        )
-                    )
-                    + 1
-                )
-
         compound = {
 
             "mol":
-                Chem.Mol(
-                    mol
-                ),
+                mol,
 
             "name":
                 name,
@@ -899,7 +518,19 @@ class Project:
                 sar_operation,
 
             "generation":
-                generation,
+                (
+                    0
+                    if not parent_id
+                    else
+                    int(
+                        self.compounds[
+                            parent_id
+                        ].get(
+                            "generation",
+                            0,
+                        )
+                    ) + 1
+                ),
 
             "properties":
                 properties,
@@ -930,9 +561,9 @@ class Project:
         ] = compound
 
         sdf_path = (
-            self.project_directory
-            / "compounds"
-            / f"{compound_id}.sdf"
+            self.project_directory /
+            "compounds" /
+            f"{compound_id}.sdf"
         )
 
         write_sdf(
@@ -944,9 +575,9 @@ class Project:
 
         return compound_id
 
-    # ============================================================
+    # =========================================================
     # MOLECULE
-    # ============================================================
+    # =========================================================
 
     def get_molecule(
         self,
@@ -966,18 +597,34 @@ class Project:
         if "mol" not in compound:
 
             raise RuntimeError(
-                f"No molecule is loaded for {compound_id}"
+                f"No molecule is loaded for "
+                f"{compound_id}"
             )
 
         return Chem.Mol(
-            compound[
-                "mol"
-            ]
+            compound["mol"]
         )
 
-    # ============================================================
+    def delete_compounds(self, compound_ids):
+        """Remove selected compounds from the project and its compound files."""
+        if self.project_directory is None:
+            raise RuntimeError("No project directory is open.")
+        removed = []
+        for compound_id in dict.fromkeys(map(str, compound_ids)):
+            if compound_id not in self.compounds:
+                continue
+            del self.compounds[compound_id]
+            sdf_path = self.project_directory / "compounds" / f"{compound_id}.sdf"
+            if sdf_path.exists():
+                sdf_path.unlink()
+            removed.append(compound_id)
+        if removed:
+            self.save()
+        return removed
+
+    # =========================================================
     # SAR
-    # ============================================================
+    # =========================================================
 
     def add_sar_products(
         self,
@@ -1004,7 +651,6 @@ class Project:
         )
 
         generation = (
-
             int(
                 parent.get(
                     "generation",
@@ -1023,10 +669,10 @@ class Project:
         ):
 
             if mol is None:
+
                 continue
 
             name = (
-
                 f"{parent_name}_"
                 f"G{generation}_"
                 f"{operation.replace(' ', '_')}_"
@@ -1061,9 +707,9 @@ class Project:
 
         return ids
 
-    # ============================================================
-    # EXPERIMENTAL ACTIVITY
-    # ============================================================
+    # =========================================================
+    # EXPERIMENTAL DATA
+    # =========================================================
 
     def update_activity(
         self,
@@ -1073,12 +719,6 @@ class Project:
         activity_unit,
         notes="",
     ):
-
-        if compound_id not in self.compounds:
-
-            raise KeyError(
-                compound_id
-            )
 
         compound = self.compounds[
             compound_id
@@ -1102,9 +742,9 @@ class Project:
 
         self.save()
 
-    # ============================================================
+    # =========================================================
     # DOCKING RESULTS
-    # ============================================================
+    # =========================================================
 
     def set_docking_result(
         self,
@@ -1113,22 +753,8 @@ class Project:
         score,
         poses_file=None,
         log_file=None,
-        poses=None,
-        best_pose=1,
+        pose_scores=None,
     ):
-        """
-        Store one docking result for a compound against a target.
-
-        Multiple targets are independently retained.
-
-        Multiple poses are retained within each target.
-        """
-
-        if compound_id not in self.compounds:
-
-            raise KeyError(
-                compound_id
-            )
 
         compound = self.compounds[
             compound_id
@@ -1139,179 +765,52 @@ class Project:
             [],
         )
 
-        results = self._normalize_docking_results(
-            results
-        )
+        # -----------------------------------------------------
+        # Support old dictionary storage
+        # -----------------------------------------------------
 
-        compound[
-            "docking_results"
-        ] = results
-
-        # --------------------------------------------------------
-        # Normalize pose list.
-        # --------------------------------------------------------
-
-        normalized_poses = []
-
-        for index, pose in enumerate(
-            poses or [],
-            start=1,
+        if isinstance(
+            results,
+            dict,
         ):
 
-            if not isinstance(
-                pose,
-                dict,
+            converted = []
+
+            for target, value in (
+                results.items()
             ):
 
-                continue
-
-            rank = pose.get(
-                "rank",
-                index,
-            )
-
-            pose_score = pose.get(
-                "score"
-            )
-
-            try:
-
-                rank = int(
-                    rank
+                item = dict(
+                    value
                 )
 
-                pose_score = float(
-                    pose_score
+                item.setdefault(
+                    "target_name",
+                    target,
                 )
 
-            except (
-                TypeError,
-                ValueError,
-            ):
-
-                continue
-
-            normalized_poses.append({
-
-                "rank":
-                    rank,
-
-                "score":
-                    pose_score,
-            })
-
-        # --------------------------------------------------------
-        # If the caller did not supply individual pose scores,
-        # retain the single score as Pose 1 for compatibility.
-        # --------------------------------------------------------
-
-        if not normalized_poses and score is not None:
-
-            try:
-
-                normalized_poses = [
-
-                    {
-                        "rank": 1,
-
-                        "score":
-                            float(
-                                score
-                            ),
-                    }
-                ]
-
-            except (
-                TypeError,
-                ValueError,
-            ):
-
-                normalized_poses = []
-
-        # --------------------------------------------------------
-        # Determine best pose.
-        # --------------------------------------------------------
-
-        if normalized_poses:
-
-            best = min(
-
-                normalized_poses,
-
-                key=lambda pose:
-                    pose[
-                        "score"
-                    ],
-            )
-
-            final_score = float(
-                best[
-                    "score"
-                ]
-            )
-
-            final_best_pose = int(
-                best[
-                    "rank"
-                ]
-            )
-
-        else:
-
-            try:
-
-                final_score = (
-                    float(score)
-                    if score is not None
-                    else None
+                converted.append(
+                    item
                 )
 
-            except (
-                TypeError,
-                ValueError,
-            ):
+            results = converted
 
-                final_score = None
+            compound[
+                "docking_results"
+            ] = results
 
-            final_best_pose = int(
-                best_pose
-            )
+        pose_scores = list(pose_scores or [])
 
-        new_result = {
-
-            "target_name":
-                str(
-                    docking_target
-                ),
-
-            "score":
-                final_score,
-
-            "best_pose":
-                final_best_pose,
-
-            "poses":
-                normalized_poses,
-
-            "poses_file":
-                poses_file,
-
-            "log_file":
-                log_file,
-        }
-
-        # --------------------------------------------------------
-        # Replace existing target result.
-        # --------------------------------------------------------
+        # -----------------------------------------------------
+        # Replace existing result for same target
+        # -----------------------------------------------------
 
         existing = None
 
         for result in results:
 
             target = result.get(
-
                 "target_name",
-
                 result.get(
                     "target",
                     "",
@@ -1323,6 +822,38 @@ class Project:
                 existing = result
 
                 break
+
+        new_result = {
+
+            "target_name":
+                docking_target,
+
+            "score":
+                (
+                    float(score)
+                    if score is not None
+                    else None
+                ),
+
+            "poses_file":
+                poses_file,
+
+            "log_file":
+                log_file,
+
+            "pose_scores":
+                pose_scores,
+
+            "preferred_pose":
+                pose_scores[0].get("pose", 1)
+                if pose_scores
+                else 1,
+
+            "preferred_score":
+                pose_scores[0].get("score", score)
+                if pose_scores
+                else score,
+        }
 
         if existing is not None:
 
@@ -1344,27 +875,43 @@ class Project:
         docking_target,
     ):
 
-        if compound_id not in self.compounds:
-
-            return None
-
         compound = self.compounds[
             compound_id
         ]
 
-        results = self._normalize_docking_results(
-            compound.get(
-                "docking_results",
-                [],
-            )
+        results = compound.get(
+            "docking_results",
+            [],
         )
+
+        if isinstance(
+            results,
+            dict,
+        ):
+
+            result = results.get(
+                docking_target
+            )
+
+            if result is None:
+
+                return None
+
+            result = dict(
+                result
+            )
+
+            result.setdefault(
+                "target_name",
+                docking_target,
+            )
+
+            return result
 
         for result in results:
 
             target = result.get(
-
                 "target_name",
-
                 result.get(
                     "target",
                     "",
@@ -1377,6 +924,38 @@ class Project:
 
         return None
 
+    def set_preferred_pose(
+        self,
+        compound_id,
+        docking_target,
+        pose_number,
+        pose_score,
+    ):
+        """Persist the pose rank and score chosen for the main results table."""
+        compound = self.compounds[compound_id]
+        results = compound.setdefault("docking_results", [])
+        result = None
+        if isinstance(results, dict):
+            result = results.get(docking_target)
+            if result is None:
+                raise KeyError(docking_target)
+            if not isinstance(result, dict):
+                result = {"score": result}
+                results[docking_target] = result
+            result.setdefault("target_name", docking_target)
+        else:
+            for candidate in results:
+                target = candidate.get("target_name", candidate.get("target", ""))
+                if target == docking_target:
+                    result = candidate
+                    break
+        if result is None:
+            raise KeyError(docking_target)
+        result["preferred_pose"] = int(pose_number)
+        result["preferred_score"] = float(pose_score)
+        self.save()
+        return result
+
     def get_docking_score(
         self,
         compound_id,
@@ -1384,9 +963,7 @@ class Project:
     ):
 
         result = self.get_docking_result(
-
             compound_id,
-
             docking_target,
         )
 
@@ -1411,129 +988,6 @@ class Project:
 
             return None
 
-    def get_pose_scores(
-        self,
-        compound_id,
-        docking_target,
-    ):
-        """
-        Return all stored pose scores for a compound/target.
-        """
-
-        result = self.get_docking_result(
-
-            compound_id,
-
-            docking_target,
-        )
-
-        if result is None:
-
-            return []
-
-        poses = result.get(
-            "poses",
-            [],
-        )
-
-        if poses:
-
-            return sorted(
-
-                [
-
-                    {
-                        "rank":
-                            int(
-                                pose[
-                                    "rank"
-                                ]
-                            ),
-
-                        "score":
-                            float(
-                                pose[
-                                    "score"
-                                ]
-                            ),
-                    }
-
-                    for pose in poses
-
-                    if pose.get(
-                        "score"
-                    ) is not None
-                ],
-
-                key=lambda pose:
-                    pose[
-                        "rank"
-                    ],
-            )
-
-        # --------------------------------------------------------
-        # Backward compatibility for old one-score results.
-        # --------------------------------------------------------
-
-        score = result.get(
-            "score"
-        )
-
-        if score is None:
-
-            return []
-
-        try:
-
-            return [
-
-                {
-                    "rank": 1,
-
-                    "score":
-                        float(
-                            score
-                        ),
-                }
-            ]
-
-        except (
-            TypeError,
-            ValueError,
-        ):
-
-            return []
-
-    def get_best_pose(
-        self,
-        compound_id,
-        docking_target,
-    ):
-        """
-        Return the best-scoring pose.
-        """
-
-        poses = self.get_pose_scores(
-
-            compound_id,
-
-            docking_target,
-        )
-
-        if not poses:
-
-            return None
-
-        return min(
-
-            poses,
-
-            key=lambda pose:
-                pose[
-                    "score"
-                ],
-        )
-
     def compound_docked_to_target(
         self,
         compound_id,
@@ -1541,14 +995,10 @@ class Project:
     ):
 
         return (
-
             self.get_docking_score(
-
                 compound_id,
-
                 docking_target,
             )
-
             is not None
         )
 
@@ -1562,54 +1012,58 @@ class Project:
             self.compounds.values()
         ):
 
-            results = self._normalize_docking_results(
-
-                compound.get(
-
-                    "docking_results",
-
-                    [],
-                )
+            results = compound.get(
+                "docking_results",
+                [],
             )
 
-            for result in results:
+            if isinstance(
+                results,
+                dict,
+            ):
 
-                target = result.get(
-
-                    "target_name",
-
-                    result.get(
-                        "target",
-                        "",
-                    ),
+                targets.update(
+                    results.keys()
                 )
 
-                if target:
+            else:
 
-                    targets.add(
-                        target
+                for result in results:
+
+                    target = result.get(
+                        "target_name",
+                        result.get(
+                            "target",
+                            "",
+                        ),
                     )
 
+                    if target:
+
+                        targets.add(
+                            target
+                        )
+
         return sorted(
-
             targets,
-
             key=str.lower,
         )
 
-    # ============================================================
-    # PROJECT DOCKING CONFIGURATIONS
-    # ============================================================
+    # =========================================================
+    # DOCKING CONFIGURATION
+    # =========================================================
 
     def add_docking_config(
         self,
         config,
     ):
 
+        config = dict(
+            config
+        )
+
         self.docking_configs.append(
-            dict(
-                config
-            )
+            config
         )
 
         self.save()
@@ -1639,9 +1093,9 @@ class Project:
 
         self.save()
 
-    # ============================================================
+    # =========================================================
     # PYMol
-    # ============================================================
+    # =========================================================
 
     def set_pymol_path(
         self,
@@ -1659,9 +1113,9 @@ class Project:
 
 class GlobalDockingConfigLibrary:
     """
-    Global reusable docking configurations.
+    Global docking configuration library shared by projects.
 
-    Stored separately from individual projects at:
+    Stored at:
 
         ~/.autosar_dock/docking_configurations.json
     """
@@ -1671,33 +1125,29 @@ class GlobalDockingConfigLibrary:
     ):
 
         self.directory = (
-
             Path.home()
-
             /
-
             ".autosar_dock"
         )
 
         self.directory.mkdir(
-
             parents=True,
-
             exist_ok=True,
         )
 
         self.filename = (
-
             self.directory
-
             /
-
             "docking_configurations.json"
         )
 
         self.configurations = {}
 
         self.load()
+
+    # =========================================================
+    # LOAD
+    # =========================================================
 
     def load(
         self,
@@ -1712,13 +1162,9 @@ class GlobalDockingConfigLibrary:
         try:
 
             with open(
-
                 self.filename,
-
                 "r",
-
                 encoding="utf-8",
-
             ) as handle:
 
                 data = json.load(
@@ -1740,39 +1186,42 @@ class GlobalDockingConfigLibrary:
 
             self.configurations = {}
 
+    # =========================================================
+    # SAVE
+    # =========================================================
+
     def save(
         self,
     ):
 
         with open(
-
             self.filename,
-
             "w",
-
             encoding="utf-8",
-
         ) as handle:
 
             json.dump(
-
                 self.configurations,
-
                 handle,
-
                 indent=2,
             )
+
+    # =========================================================
+    # LIST
+    # =========================================================
 
     def names(
         self,
     ):
 
         return sorted(
-
             self.configurations.keys(),
-
             key=str.lower,
         )
+
+    # =========================================================
+    # GET
+    # =========================================================
 
     def get(
         self,
@@ -1782,7 +1231,6 @@ class GlobalDockingConfigLibrary:
         if name not in self.configurations:
 
             raise KeyError(
-
                 f"Global docking configuration "
                 f"'{name}' was not found."
             )
@@ -1792,6 +1240,10 @@ class GlobalDockingConfigLibrary:
                 name
             ]
         )
+
+    # =========================================================
+    # ADD
+    # =========================================================
 
     def add(
         self,
@@ -1806,7 +1258,6 @@ class GlobalDockingConfigLibrary:
         if not name:
 
             raise ValueError(
-
                 "Configuration name cannot be empty."
             )
 
@@ -1823,6 +1274,10 @@ class GlobalDockingConfigLibrary:
         ] = configuration
 
         self.save()
+
+    # =========================================================
+    # DELETE
+    # =========================================================
 
     def delete(
         self,

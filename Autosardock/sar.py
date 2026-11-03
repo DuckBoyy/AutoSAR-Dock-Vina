@@ -47,6 +47,8 @@ REPLACEMENT_LIBRARIES = {
     ],
 }
 
+SUBSTITUENT_LIBRARIES = {}
+
 
 def sanitize_product(mol):
     """
@@ -209,6 +211,47 @@ def insert_linker_between_atoms(
 
         return None
 
+    # A drawn linker uses two wildcard atoms as explicit attachment
+    # points, for example [*:1]CC[*:2].  Connect the neighboring atoms
+    # to the selected core atoms and remove the wildcards.
+    attachment_atoms = [
+        atom.GetIdx()
+        for atom in linker.GetAtoms()
+        if atom.GetAtomicNum() == 0
+    ]
+    if attachment_atoms:
+        if len(attachment_atoms) != 2:
+            raise ValueError(
+                "A drawn linker must contain exactly two wildcard (*) "
+                "attachment atoms."
+            )
+        attachment_neighbors = []
+        for attachment_idx in attachment_atoms:
+            neighbors = list(linker.GetAtomWithIdx(attachment_idx).GetNeighbors())
+            if len(neighbors) != 1:
+                raise ValueError(
+                    "Each linker wildcard must be connected to exactly one atom."
+                )
+            attachment_neighbors.append(neighbors[0].GetIdx())
+
+        combined = Chem.CombineMols(Chem.Mol(mol), linker)
+        editable = Chem.RWMol(combined)
+        linker_offset = mol.GetNumAtoms()
+        editable.RemoveBond(atom_a, atom_b)
+        editable.AddBond(
+            atom_a,
+            linker_offset + attachment_neighbors[0],
+            Chem.BondType.SINGLE,
+        )
+        editable.AddBond(
+            linker_offset + attachment_neighbors[1],
+            atom_b,
+            Chem.BondType.SINGLE,
+        )
+        for attachment_idx in sorted(attachment_atoms, reverse=True):
+            editable.RemoveAtom(linker_offset + attachment_idx)
+        return sanitize_product(editable.GetMol())
+
     combined = Chem.CombineMols(
         mol,
         linker,
@@ -256,6 +299,61 @@ def insert_linker_between_atoms(
     return sanitize_product(
         product
     )
+
+
+def substituent_library(mol, bond_index, keep_atom, library_name):
+    """Replace the fragment across a selected bond with drawn substituents.
+
+    Each library entry is ``(name, smiles)`` and must contain one wildcard
+    attachment atom, such as ``[*:1]C(=O)N``.
+    """
+    libraries = globals().get("SUBSTITUENT_LIBRARIES", {})
+    if library_name not in libraries:
+        raise ValueError(f"Unknown substituent library: {library_name}")
+    if bond_index < 0 or bond_index >= mol.GetNumBonds():
+        raise ValueError("Bond index is outside the molecule.")
+    bond = mol.GetBondWithIdx(bond_index)
+    atom_a, atom_b = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+    if keep_atom not in (atom_a, atom_b):
+        raise ValueError("Keep Atom must be one of the selected bond's atoms.")
+
+    products = []
+    for name, smiles in libraries[library_name]:
+        fragment = Chem.MolFromSmiles(smiles)
+        if fragment is None:
+            continue
+        wildcard = [a.GetIdx() for a in fragment.GetAtoms() if a.GetAtomicNum() == 0]
+        if len(wildcard) != 1 or fragment.GetAtomWithIdx(wildcard[0]).GetDegree() != 1:
+            raise ValueError(f"Substituent '{name}' must have one terminal wildcard (*) attachment atom.")
+        neighbor = fragment.GetAtomWithIdx(wildcard[0]).GetNeighbors()[0].GetIdx()
+
+        indexed = Chem.Mol(mol)
+        for atom in indexed.GetAtoms():
+            atom.SetAtomMapNum(atom.GetIdx() + 1)
+        core = Chem.RWMol(indexed)
+        core.RemoveBond(atom_a, atom_b)
+        fragments = Chem.GetMolFrags(core.GetMol(), asMols=True, sanitizeFrags=False)
+        keep_map = keep_atom + 1
+        retained = next(
+            (part for part in fragments if any(a.GetAtomMapNum() == keep_map for a in part.GetAtoms())),
+            None,
+        )
+        if retained is None:
+            continue
+        core_attachment = next(
+            a.GetIdx() for a in retained.GetAtoms() if a.GetAtomMapNum() == keep_map
+        )
+        for atom in retained.GetAtoms():
+            atom.SetAtomMapNum(0)
+        combo = Chem.CombineMols(retained, fragment)
+        editable = Chem.RWMol(combo)
+        offset = retained.GetNumAtoms()
+        editable.AddBond(core_attachment, offset + neighbor, Chem.BondType.SINGLE)
+        editable.RemoveAtom(offset + wildcard[0])
+        product = sanitize_product(editable.GetMol())
+        if product is not None:
+            products.append((name, product))
+    return products
 
 
 def replacement_library(
